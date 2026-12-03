@@ -545,7 +545,9 @@ the whole design; the paragraphs below are the consequences of it.
   orders the eligible providers and the last successful provider for that model
   moves to the front if it is available. Both chat endpoints share this
   selection, including the Anthropic endpoint's cascade. If every provider for
-  a known model is cooling, the proxy returns 503. After all providers have
+  a known model is cooling (429/402 on its last key), the proxy returns 429
+  with a `Retry-After` set to the earliest probe deadline among the serving
+  providers (`cooldownRetryAfter`). After all providers have
   usable live listings, an unlisted exact ID returns 404. Incomplete discovery
   keeps the fallback chain, and non-direct strategies still accept Claude
   aliases and configured model mappings.

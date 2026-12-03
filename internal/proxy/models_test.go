@@ -610,7 +610,7 @@ func TestModels_RejectsUnlistedIDsAndSkipsNonServingProviders(t *testing.T) {
 			}{
 				{"missing", http.StatusNotFound},
 				{"known", http.StatusTooManyRequests},
-				{"known", http.StatusServiceUnavailable},
+				{"known", http.StatusTooManyRequests}, // every serving provider is cooling
 			} {
 				rec := doModelRequest(h, path, want.model)
 				if rec.Code != want.code {

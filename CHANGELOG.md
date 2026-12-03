@@ -1,3 +1,12 @@
+## Unreleased
+
+- When every provider that serves the requested model is out of usage
+  (cooling after HTTP 429 or 402), both chat endpoints now answer **429**
+  instead of 503, with the message "all providers for model X have reached
+  their usage limits; retry later", a client-recognisable rate-limit error
+  type, and a `Retry-After` header set to when NEXUS next probes one of
+  those providers.
+
 ## v0.10.0
 
 - **Providers tab:** the dashboard now has Overview / Providers tabs. The

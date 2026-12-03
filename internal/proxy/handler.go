@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -818,7 +819,7 @@ func (h *Handler) HandleMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(chain) == 0 {
-			h.writeError(w, http.StatusServiceUnavailable, "no providers available for model: "+req.Model)
+			h.writeUsageLimited(w, req.Model)
 			return
 		}
 	}
@@ -1491,6 +1492,54 @@ func (h *Handler) writeError(w http.ResponseWriter, status int, message string) 
 		"error": map[string]string{
 			"type":    "proxy_error",
 			"message": message,
+		},
+	})
+}
+
+// usageLimitMessage explains an empty chain to the client. A provider leaves the
+// chain only when its last key cools after a 429 or 402 (see coolKey), so an
+// empty chain means every provider that serves the model is out of usage.
+func usageLimitMessage(model string) string {
+	return "all providers for model " + model + " have reached their usage limits; retry later"
+}
+
+// cooldownRetryAfter returns whole seconds until the earliest recovery probe is
+// due among the providers that serve model, at least 1. It is a hint: the probe
+// may still fail. The deadline is NEXUS's own probe schedule, because that, not
+// an upstream Retry-After, decides when a provider rejoins the chain.
+func (h *Handler) cooldownRetryAfter(model string) int {
+	var earliest time.Time
+	for _, p := range h.router.ModelCandidates(h.router.Providers(), model) {
+		active := h.providers[p.Name]
+		if active == nil {
+			continue
+		}
+		active.mu.Lock()
+		for _, deadline := range active.cool {
+			if !deadline.IsZero() && (earliest.IsZero() || deadline.Before(earliest)) {
+				earliest = deadline
+			}
+		}
+		active.mu.Unlock()
+	}
+	wait := time.Until(earliest)
+	if earliest.IsZero() || wait <= time.Second {
+		return 1
+	}
+	return int((wait + time.Second - 1) / time.Second)
+}
+
+// writeUsageLimited answers 429 in Anthropic's error shape when every provider
+// serving model is cooling.
+func (h *Handler) writeUsageLimited(w http.ResponseWriter, model string) {
+	w.Header().Set("Retry-After", strconv.Itoa(h.cooldownRetryAfter(model)))
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"type": "error",
+		"error": map[string]string{
+			"type":    "rate_limit_error",
+			"message": usageLimitMessage(model),
 		},
 	})
 }

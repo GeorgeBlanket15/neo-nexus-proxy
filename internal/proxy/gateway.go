@@ -119,7 +119,7 @@ func (h *Handler) HandleChatCompletions(w http.ResponseWriter, r *http.Request) 
 	}
 	chain := h.stickyChain(h.router.RouteChain(oreq.Model, complexity), oreq.Model)
 	if len(chain) == 0 {
-		h.writeOpenAIError(w, http.StatusServiceUnavailable, "no providers available for model: "+oreq.Model)
+		h.writeOpenAIUsageLimited(w, oreq.Model)
 		return
 	}
 	if h.budget.Over() {
@@ -420,6 +420,19 @@ func writeOpenAISSE(w http.ResponseWriter, provider string, resp map[string]inte
 func (h *Handler) writeOpenAIError(w http.ResponseWriter, status int, message string) {
 	writeJSONStatus(w, status, map[string]interface{}{
 		"error": map[string]interface{}{"message": message, "type": "nexus_error"},
+	})
+}
+
+// writeOpenAIUsageLimited answers 429 in OpenAI's error shape when every
+// provider serving model is cooling.
+func (h *Handler) writeOpenAIUsageLimited(w http.ResponseWriter, model string) {
+	w.Header().Set("Retry-After", strconv.Itoa(h.cooldownRetryAfter(model)))
+	writeJSONStatus(w, http.StatusTooManyRequests, map[string]interface{}{
+		"error": map[string]interface{}{
+			"message": usageLimitMessage(model),
+			"type":    "rate_limit_exceeded",
+			"code":    "rate_limit_exceeded",
+		},
 	})
 }
 
