@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -45,6 +46,7 @@ func toolEventHandler(db *storage.DB, token string, broker EventPublisher) http.
 			Status     *int      `json:"status"`
 			DurationMS *int64    `json:"duration_ms"`
 			ErrorCode  string    `json:"error_code"`
+			CostUSD    *float64  `json:"cost_usd"`
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
@@ -67,6 +69,10 @@ func toolEventHandler(db *storage.DB, token string, broker EventPublisher) http.
 			http.Error(w, "invalid tool event metadata; check required fields, operation, outcome and timestamps", http.StatusBadRequest)
 			return
 		}
+		if input.CostUSD != nil && (math.IsNaN(*input.CostUSD) || math.IsInf(*input.CostUSD, 0) || *input.CostUSD < 0 || *input.CostUSD > 1000000) {
+			http.Error(w, "cost_usd must be a finite nonnegative amount up to 1000000, or null", http.StatusBadRequest)
+			return
+		}
 		if input.OccurredAt.IsZero() {
 			input.OccurredAt = time.Now().UTC()
 		}
@@ -75,8 +81,8 @@ func toolEventHandler(db *storage.DB, token string, broker EventPublisher) http.
 			return
 		}
 		event := storage.ToolEvent{EventID: input.EventID, OccurredAt: input.OccurredAt, Source: input.Source,
-			Provider: input.Provider, Operation: input.Operation, Success: *input.Success, Status: *input.Status,
-			DurationMS: *input.DurationMS, ErrorCode: input.ErrorCode}
+			Provider: storage.CanonicalToolProvider(input.Provider), Operation: input.Operation, Success: *input.Success, Status: *input.Status,
+			DurationMS: *input.DurationMS, ErrorCode: input.ErrorCode, CostUSD: input.CostUSD}
 		inserted, err := db.RecordToolEvent(event)
 		if err != nil {
 			http.Error(w, "could not store tool event", http.StatusInternalServerError)

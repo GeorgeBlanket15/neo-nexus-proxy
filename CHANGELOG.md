@@ -1,8 +1,9 @@
 ## Unreleased
 
-- Add opt-in, authenticated search/fetch event reporting and a separate dashboard
-  panel with per-app/provider totals, failures, latency and recent tool calls.
-  Reports contain metadata only and never contribute to model token or cost totals.
+- Add opt-in, authenticated search/fetch event reporting. Group operations under
+  their provider in usage tables and the live feed (`ollama-search` / `ollama-fetch`
+  for Ollama Cloud). Reports contain metadata only and never add model tokens.
+  Optional reported tool costs preserve unknown versus explicitly reported zero.
 
 - When every provider that serves the requested model is out of usage
   (cooling after HTTP 429 or 402), both chat endpoints now answer **429**

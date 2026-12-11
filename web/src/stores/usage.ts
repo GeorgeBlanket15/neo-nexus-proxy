@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store'
+import type { ToolGroup } from '../lib/activity'
 
 // Usage-measurement stores backed by the /api/usage/* endpoints.
 // Unlike the live request feed these are fetched on demand (mount + refresh
@@ -26,6 +27,8 @@ export interface ModelUsage {
 // One derived quota window for one provider. ended_at is absent while the
 // window is still open; end_reason is "" for open windows.
 export interface UsageWindow {
+  tools?: ToolGroup[]
+  tool_only?: boolean
   provider: string
   started_at: string
   ended_at?: string | null

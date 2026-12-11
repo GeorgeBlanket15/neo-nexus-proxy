@@ -61,11 +61,18 @@ func (s *Server) handleUsageWindows(w http.ResponseWriter, r *http.Request) {
 		for _, t := range totals {
 			providers = append(providers, t.Group)
 		}
+		toolGroups, err := s.db.GetToolStats(storage.ToolFilter{})
+		if err != nil { http.Error(w, "could not read tool providers", http.StatusInternalServerError); return }
+		seen := map[string]bool{}
+		for _, p := range providers { seen[p] = true }
+		for _, group := range toolGroups {
+			if !seen[group.Provider] { providers = append(providers, group.Provider); seen[group.Provider] = true }
+		}
 	}
 
 	windows := []*storage.UsageWindow{}
 	for _, p := range providers {
-		ws, err := s.db.GetUsageWindows(p, window, dimension, limit)
+		ws, err := s.providerWindows(p, window, dimension, limit)
 		if err != nil {
 			// A provider whose derivation fails must be loud: returning the
 			// rest would present partial data as complete (the exact silent-

@@ -254,6 +254,8 @@ type ModelUsage struct {
 
 // UsageWindow is one derived quota window for one provider.
 type UsageWindow struct {
+	Tools []ToolStats `json:"tools,omitempty"`
+	ToolOnly bool `json:"tool_only,omitempty"`
 	Provider  string     `json:"provider"`
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"` // nil = still open

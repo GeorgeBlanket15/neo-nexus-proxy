@@ -221,8 +221,9 @@ Open `http://localhost:2222` after starting NEXUS.
 ### Search and fetch activity
 
 Connected applications can report search and page-fetch operations to NEXUS's
-opt-in, token-protected reporting API. The dashboard shows their outcomes and
-latency separately from model usage. See [tool tracking](docs/reference/tool-tracking.md)
+opt-in, token-protected reporting API. The dashboard groups them beneath their
+provider alongside models and in the live feed, preserving separate model token
+accounting. See [tool tracking](docs/reference/tool-tracking.md)
 for configuration, the reporting contract, and Trading Bot integration notes.
 
 ---

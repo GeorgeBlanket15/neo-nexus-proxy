@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go SQLite driver (no cgo)
@@ -162,6 +163,10 @@ func (db *DB) migrate() error {
 	`
 
 	if _, err := db.conn.Exec(schema); err != nil {
+		return err
+	}
+	// Nullable: an unreported tool cost must never be shown as free.
+	if _, err := db.conn.Exec(`ALTER TABLE tool_events ADD COLUMN cost_usd REAL CHECK (cost_usd IS NULL OR cost_usd >= 0)`); err != nil && !strings.Contains(err.Error(), "duplicate column name") {
 		return err
 	}
 

@@ -58,6 +58,8 @@ func TestToolReportAuthValidationAndIdempotency(t *testing.T) {
 		{"missing duration", strings.Replace(validToolReport, `,"duration_ms":42`, "", 1), "synthetic-token", "", 400},
 		{"invalid operation", strings.Replace(validToolReport, `"fetch"`, `"chat"`, 1), "synthetic-token", "", 400},
 		{"negative latency", strings.Replace(validToolReport, `42`, `-1`, 1), "synthetic-token", "", 400},
+		{"negative cost", strings.Replace(validToolReport, `"event_id"`, `"cost_usd":-0.01, "event_id"`, 1), "synthetic-token", "", 400},
+		{"infinite cost", strings.Replace(validToolReport, `"event_id"`, `"cost_usd":1e999, "event_id"`, 1), "synthetic-token", "", 400},
 		{"invalid status", strings.Replace(validToolReport, `200`, `999`, 1), "synthetic-token", "", 400},
 		{"contradictory status", strings.Replace(validToolReport, `200`, `401`, 1), "synthetic-token", "", 400},
 		{"private error", strings.Replace(validToolReport, `"event_id"`, `"error_code":"private body", "event_id"`, 1), "synthetic-token", "", 400},
@@ -78,6 +80,26 @@ func TestToolReportAuthValidationAndIdempotency(t *testing.T) {
 	stats, err := db.GetToolStats(storage.ToolFilter{})
 	if err != nil || len(stats) != 1 || stats[0].Requests != 1 {
 		t.Fatalf("stats: %+v %v", stats, err)
+	}
+}
+
+func TestToolReportPreservesReportedCost(t *testing.T) {
+	db, err := storage.New(filepath.Join(t.TempDir(), "tools.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	body := strings.Replace(validToolReport, `"event_id"`, `"cost_usd":0.01, "event_id"`, 1)
+	r := httptest.NewRequest("POST", "/v1/tool-events", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer synthetic-token")
+	w := httptest.NewRecorder()
+	toolEventHandler(db, "synthetic-token", nil)(w, r)
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	events, err := db.GetToolEvents(storage.ToolFilter{})
+	if err != nil || len(events) != 1 || events[0].CostUSD == nil || *events[0].CostUSD != .01 {
+		t.Fatalf("cost: %+v %v", events, err)
 	}
 }
 

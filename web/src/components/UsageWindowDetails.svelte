@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { ModelUsage, UsageWindow } from '../stores/usage'
+  import { toolActivityLabel, toolRows } from '../lib/activity'
 
   export let window: UsageWindow
+  $: tools = toolRows(window.tools ?? [])
+  $: toolRequests = tools.reduce((n, row) => n + row.requests, 0)
 
   const numbers = new Intl.NumberFormat()
   const count = (n: number) => numbers.format(n)
@@ -10,17 +13,17 @@
 </script>
 
 <div class="summary">
-  <h3>Provider totals and model breakdown</h3>
-  <span>cache hit <b>{Math.round(window.cache_hit_ratio * 100)}%</b></span>
+  <h3>Provider totals and activity breakdown</h3>
+  {#if !window.tool_only}<span>cache hit <b>{Math.round(window.cache_hit_ratio * 100)}%</b></span>{/if}
 </div>
 
 <!-- The scroll region is focusable so keyboard users can reach every column. -->
 <!-- svelte-ignore a11y-no-noninteractive-tabindex -->
-<div class="table-scroll" role="region" aria-label="Provider and model usage table" tabindex="0">
+<div class="table-scroll" role="region" aria-label="Provider, model and tool usage table" tabindex="0">
   <table>
     <thead>
       <tr>
-        <th scope="col">Model</th>
+        <th scope="col">Model / operation</th>
         <th scope="col">Requests</th>
         <th scope="col" title="Input tokens excluding cache reads and writes">Input</th>
         <th scope="col">Cache read</th>
@@ -33,7 +36,7 @@
     <tbody>
       <tr class="provider-total">
         <th scope="row">Provider total</th>
-        <td>{count(window.requests)}</td>
+        <td>{count(window.requests + toolRequests)}</td>
         <td>{count(window.in_tokens)}</td>
         <td>{count(window.cache_read_tokens)}</td>
         <td>{count(window.cache_write_tokens)}</td>
@@ -53,13 +56,22 @@
           <td>{count(total(model))}</td>
         </tr>
       {:else}
+        {#if !tools.length}
         <tr><td class="empty" colspan="8">No model breakdown is available for this window.</td></tr>
+        {/if}
+      {/each}
+      {#each tools as tool (tool.operation)}
+        <tr class="tool-row">
+          <th scope="row" title="Client-reported tool calls; {tool.failed} failed">{toolActivityLabel(window.provider, tool.operation)}</th>
+          <td>{count(tool.requests)}</td>
+          <td colspan="6" class="tool-tokens">— <span>tool call · {tool.failed} failed · no model tokens</span></td>
+        </tr>
       {/each}
     </tbody>
   </table>
 </div>
 
-<p class="note">Input excludes cache reads and writes. Reasoning is included in output.</p>
+<p class="note">Input excludes cache reads and writes. Reasoning is included in output. Tool calls count as requests and add no model tokens.</p>
 {#if window.partial_events > 0}
   <p class="note">Includes {window.partial_events} partially recorded {window.partial_events === 1 ? 'attempt' : 'attempts'}.</p>
 {/if}
@@ -81,4 +93,7 @@
   .provider-total th, .provider-total td { color: #e2e8f0; font-weight: 600; }
   .empty { text-align: left; color: #64748b; }
   .note { margin: 8px 0 0; font-size: 11px; color: #64748b; }
+  .tool-row th { color: #67d7ed; }
+  .tool-tokens { text-align: left; color: #b6c4d9; }
+  .tool-tokens span { margin-left: 8px; }
 </style>

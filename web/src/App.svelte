@@ -2,7 +2,8 @@
   import { onMount, onDestroy } from 'svelte'
   import { Chart } from 'chart.js/auto'
   import ProvidersTab from './components/ProvidersTab.svelte'
-  import ToolUsage from './components/ToolUsage.svelte'
+  import { fetchTools, stopToolFetch, toolEvents, toolError } from './stores/tools'
+  import { mergeActivity, toolActivityLabel } from './lib/activity'
   import UsageWindowDetails from './components/UsageWindowDetails.svelte'
   import {
     connectSSE, disconnectSSE, fetchInitial, fetchTimeseries, fetchSavings,
@@ -245,6 +246,8 @@
     return cur
   }
   $: currentWindows = openCurrentWindows($usageWindows)
+  $: liveActivity = mergeActivity($recentRequests, $toolEvents)
+  const toolCount = (w: UsageWindow) => (w.tools ?? []).reduce((n, group) => n + group.requests, 0)
 
   // Only completed windows belong in history; open windows have cards above.
   $: recentWindows = $usageWindows
@@ -253,10 +256,10 @@
     .slice(0, 8)
 
   const END_REASON_STYLE: Record<string, string> = {
-    '': 'open', RATE_LIMIT: 'limit', PROVIDER_RESET: 'reset', TIME_ELAPSED: 'elapsed', UNKNOWN: 'unknown',
+    '': 'open', RATE_LIMIT: 'limit', PROVIDER_RESET: 'reset', TIME_ELAPSED: 'elapsed', UNKNOWN: 'unknown', TOOL_ACTIVITY: 'open',
   }
   const END_REASON_LABEL: Record<string, string> = {
-    '': 'open', RATE_LIMIT: 'rate limit', PROVIDER_RESET: 'reset', TIME_ELAPSED: 'elapsed', UNKNOWN: 'unknown',
+    '': 'open', RATE_LIMIT: 'rate limit', PROVIDER_RESET: 'reset', TIME_ELAPSED: 'elapsed', UNKNOWN: 'unknown', TOOL_ACTIVITY: 'tool activity',
   }
   const ercStyle = (w: UsageWindow) => END_REASON_STYLE[w.end_reason] || 'unknown'
   const ercLabel = (w: UsageWindow) => END_REASON_LABEL[w.end_reason] || w.end_reason.toLowerCase()
@@ -287,7 +290,7 @@
     selectedWindow = null
     usageRefreshing = true
     try {
-      await refreshUsage()
+      await Promise.all([refreshUsage(), fetchTools()])
     } finally {
       usageRefreshing = false
     }
@@ -307,6 +310,7 @@
     loadSetup()
     fetchInitial()
     fetchUsage()
+    fetchTools()
     connectSSE()
 
     costChart = new Chart(costCanvas, {
@@ -335,12 +339,13 @@
     })
 
     loadLeaderboard()
-    poll = setInterval(() => { fetchTimeseries(); fetchSavings(); loadLeaderboard() }, 10000)
+    poll = setInterval(() => { fetchTimeseries(); fetchSavings(); loadLeaderboard(); fetchTools(); fetchUsage() }, 10000)
   })
 
   onDestroy(() => {
     window.removeEventListener('hashchange', syncTabFromHash)
     disconnectSSE()
+    stopToolFetch()
     clearInterval(poll)
     costChart?.destroy()
     provChart?.destroy()
@@ -553,8 +558,8 @@
   {/if}
 
   <div class="stats">
-    <div class="card"><span class="num accent">{$stats.total_requests}</span><span class="label">requests today</span></div>
-    <div class="card"><span class="num green">${$stats.total_cost_usd.toFixed(4)}</span><span class="label">cost today</span></div>
+    <div class="card"><span class="num accent">{$stats.total_requests}</span><span class="label">model requests today</span></div>
+    <div class="card"><span class="num green">${$stats.total_cost_usd.toFixed(4)}</span><span class="label">model cost today</span></div>
     <div class="card"><span class="num cyan">${($stats.cache_saved_usd || 0).toFixed(4)}</span><span class="label">cache saved today</span></div>
     <div class="card"><span class="num">${$stats.forecast_usd.toFixed(2)}</span><span class="label">forecast / month</span></div>
     <div class="card"><span class="num">{Math.round($stats.avg_latency_ms)}ms</span><span class="label">avg latency</span></div>
@@ -594,11 +599,11 @@
 
   <div class="charts">
     <div class="panel">
-      <div class="panel-title">Cost — last 24h</div>
+      <div class="panel-title">Model cost — last 24h</div>
       <div class="canvas-wrap"><canvas bind:this={costCanvas}></canvas></div>
     </div>
     <div class="panel">
-      <div class="panel-title">Requests by provider</div>
+      <div class="panel-title">Model requests by provider</div>
       <div class="canvas-wrap"><canvas bind:this={provCanvas}></canvas></div>
     </div>
   </div>
@@ -641,14 +646,14 @@
                 <span class="uw-prov">{w.provider}</span>
                 <span class="muted">since {fmtWinTime(w.started_at)}</span>
               </div>
-              <div class="uw-stats">
+              {#if !w.tool_only}<div class="uw-stats">
                 <span><b>{fmtTokens(w.in_tokens)}</b> in</span>
                 <span><b>{fmtTokens(w.cache_read_tokens)}</b> cache read</span>
                 <span><b>{fmtTokens(w.out_tokens)}</b> out</span>
-              </div>
+              </div>{/if}
               <div class="uw-meta">
-                <span>cache hit <b>{Math.round(w.cache_hit_ratio * 100)}%</b></span>
-                <span>{w.requests} req</span>
+                {#if !w.tool_only}<span>cache hit <b>{Math.round(w.cache_hit_ratio * 100)}%</b></span>{/if}
+                <span>{w.requests} model {w.requests === 1 ? 'request' : 'requests'}{toolCount(w) ? ` · ${toolCount(w)} tool calls` : ''}</span>
               </div>
               {#if w.quota}
                 <!-- utilization is transcribed from the provider, never computed locally -->
@@ -665,7 +670,7 @@
                   {/if}
                 </div>
               {:else}
-                <div class="uw-noquota">no provider quota</div>
+                <div class="uw-noquota">{w.tool_only ? 'Reported tool activity · no model requests in this interval' : 'no provider quota'}</div>
               {/if}
               <div class="uw-card-detail" role="region"
                    aria-label="Current usage details for {w.provider}, since {fmtWinTime(w.started_at)}">
@@ -691,7 +696,7 @@
               <span class="uw-r-prov">{w.provider}</span>
               <span class="uw-r-time" title="{w.started_at} → {w.ended_at}">{fmtWinTime(w.started_at)} → {fmtWinTime(w.ended_at || '')}</span>
               <span class="erc {ercStyle(w)}">{ercLabel(w)}</span>
-              <span class="uw-r-req">{w.requests} req</span>
+              <span class="uw-r-req">{w.requests + toolCount(w)} req</span>
               <span class="uw-r-tok">{fmtTokens(w.total_tokens)} tokens</span>
             </button>
             {#if selectedWindow === w}
@@ -722,14 +727,19 @@
     </div>
   {/if}
 
-  <ToolUsage />
-
   <div class="feed-title">Live request feed</div>
+  {#if $toolError}
+    <div class="activity-error" role="alert">{$toolError}
+      <button type="button" on:click={() => fetchTools()}>Retry tool activity</button>
+    </div>
+  {/if}
   <div class="feed">
-    {#if $recentRequests.length === 0}
-      <div class="empty">Waiting for requests… point Claude Code at this proxy.</div>
+    {#if liveActivity.length === 0}
+      <div class="empty">Waiting for model requests or reported search and fetch calls.</div>
     {/if}
-    {#each $recentRequests as req (req.id)}
+    {#each liveActivity as item (item.key)}
+      {#if item.kind === 'model'}
+      {@const req = item.request}
       <div class="row clickable" role="button" tabindex="0" title="Inspect / replay"
            on:click={() => openInspector(req.id)} on:keydown={(e) => e.key === 'Enter' && openInspector(req.id)}>
         <span class="provider">{req.provider}</span>
@@ -740,6 +750,19 @@
         <span class="latency">{req.latency_ms}ms</span>
         <span class="code" class:err={req.status >= 400}>{req.status}</span>
       </div>
+      {:else}
+      {@const event = item.event}
+      <div class="row tool-activity" aria-label="{toolActivityLabel(event.provider, event.operation)} · {event.success ? 'succeeded' : 'failed'}"
+           title="{event.source} · {event.provider} · {fmtWinTime(event.occurred_at)} · client-reported tool call">
+        <span class="provider">{toolActivityLabel(event.provider, event.operation)}</span>
+        <span class="model">{event.source} · {event.operation === 'search' ? 'Web search' : 'Page fetch'}</span>
+        <span class="cx tool">tool</span>
+        <span class="tokens" title="Tool calls have no model token usage">—</span>
+        <span class="cost" title={event.cost_usd == null ? 'Tool cost not reported' : 'Client-reported tool cost'}>{event.cost_usd == null ? '—' : `$${event.cost_usd.toFixed(5)}`}</span>
+        <span class="latency">{event.duration_ms}ms</span>
+        <span class="code" class:err={!event.success} title={event.error_code || (event.success ? 'Succeeded' : 'Failed')}>{event.status || (event.success ? 'OK' : 'Failed')}</span>
+      </div>
+      {/if}
     {/each}
   </div>
 </main>
@@ -886,7 +909,7 @@
   .mleg b { color: #e2e8f0; font-family: 'Geist Mono', monospace; }
   .mdot { width: 9px; height: 9px; border-radius: 2px; }
 
-  .charts { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; margin-bottom: 22px; }
+  .charts { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; margin-bottom: 22px; }
   .panel { background: #0a0e1a; border: 1px solid #1a2035; border-radius: 8px; padding: 16px 18px; }
   .panel-title { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.12em; margin-bottom: 12px; }
   .canvas-wrap { height: 200px; position: relative; }
@@ -906,6 +929,22 @@
   .cx.standard { background: rgba(6,182,212,0.12); color: #06b6d4; }
   .cx.complex { background: rgba(124,58,237,0.14); color: #7c3aed; }
   .cx.critical { background: rgba(239,68,68,0.12); color: #ef4444; }
+  .cx.tool { background: #153046; color: #90e2f1; }
+  .tool-activity .provider { overflow-wrap: anywhere; }
+  .tool-activity .model, .tool-activity .latency { color: #a9bad0; }
+  .activity-error { padding: 12px; margin-bottom: 12px; color: #ffc2c2; background: #371c28; border-radius: 6px; }
+  .activity-error button { color: #eef4ff; background: #182238; border: 1px solid #607493; border-radius: 6px; min-height: 44px; margin: 8px; padding: 8px 12px; cursor: pointer; }
+  .activity-error button:focus-visible { outline: 2px solid #aebeff; outline-offset: 3px; }
+  @media (max-width: 900px) {
+    .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(60px, 1fr); gap: 8px; }
+    .row .provider { grid-column: 1; overflow-wrap: anywhere; }
+    .row .model { grid-column: 2 / 4; }
+    .row .cx { grid-column: 1; }
+    .row .tokens { grid-column: 2; }
+    .row .cost { grid-column: 3; text-align: right; }
+    .row .latency { grid-column: 1 / 3; }
+    .row .code { grid-column: 3; }
+  }
 
   /* ── Setup wizard ── */
   .setup-bg { position: fixed; inset: 0; background: radial-gradient(circle at 30% 20%, rgba(124,58,237,0.10), transparent 60%), #050816; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; overflow-y: auto; }
@@ -1033,6 +1072,7 @@
   .uw-detail { min-width: 0; margin: 5px 0 8px; background: #11182f; border: 1px solid #1a2035; border-radius: 6px; padding: 12px; }
 
   @media (max-width: 620px) {
+    .charts { grid-template-columns: minmax(0, 1fr); }
     header { flex-wrap: wrap; gap: 12px; padding: 20px 16px 0; }
     .tabs { order: 3; width: 100%; }
     .tab { flex: 1; min-height: 44px; }
