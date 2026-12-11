@@ -75,6 +75,7 @@ export const savings = writable<Savings>({
   period: 'month', requests: 0, actual_usd: 0, baseline_usd: 0, saved_usd: 0, percent_saved: 0, cache_saved_usd: 0,
 })
 export const connected = writable(false)
+export const toolUsageRevision = writable(0)
 
 // Derived: last 100 requests
 export const recentRequests = derived(requests, $r => $r.slice(0, 100))
@@ -160,6 +161,9 @@ export function connectSSE(baseURL = '') {
 
 function handleEvent(event: { type: string; data: any }) {
   switch (event.type) {
+    case 'tool_event':
+      toolUsageRevision.update(n => n + 1)
+      break
     case 'connected':
       connected.set(true)
       break

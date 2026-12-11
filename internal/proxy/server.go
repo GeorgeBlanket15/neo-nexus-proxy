@@ -36,14 +36,19 @@ type Config struct {
 
 // Server is the main proxy server
 type Server struct {
-	config  *Config
-	router  *mux.Router
-	handler *Handler
-	srv     *http.Server
+	config     *Config
+	router     *mux.Router
+	handler    *Handler
+	srv        *http.Server
+	toolEvents http.HandlerFunc
 }
 
 // New creates a new proxy server with shared storage and an event broker.
 func New(cfg *Config, db *storage.DB, broker EventPublisher) (*Server, error) {
+	token, err := toolTrackingToken(cfg.ConfigPath)
+	if err != nil {
+		return nil, err
+	}
 	h, err := NewHandler(cfg, db, broker)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create handler: %w", err)
@@ -51,9 +56,10 @@ func New(cfg *Config, db *storage.DB, broker EventPublisher) (*Server, error) {
 
 	r := mux.NewRouter()
 	s := &Server{
-		config:  cfg,
-		router:  r,
-		handler: h,
+		config:     cfg,
+		router:     r,
+		handler:    h,
+		toolEvents: toolEventHandler(db, token, broker),
 	}
 
 	s.registerRoutes()
@@ -65,6 +71,7 @@ func (s *Server) Routes() http.Handler { return s.router }
 
 // registerRoutes sets up all proxy routes
 func (s *Server) registerRoutes() {
+	s.router.HandleFunc("/v1/tool-events", s.toolEvents).Methods("POST")
 	// Main Anthropic API endpoint — Claude Code uses this
 	s.router.HandleFunc("/v1/messages", s.handler.HandleMessages).Methods("POST")
 

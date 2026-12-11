@@ -2,6 +2,7 @@
   import { onMount, onDestroy } from 'svelte'
   import { Chart } from 'chart.js/auto'
   import ProvidersTab from './components/ProvidersTab.svelte'
+  import ToolUsage from './components/ToolUsage.svelte'
   import UsageWindowDetails from './components/UsageWindowDetails.svelte'
   import {
     connectSSE, disconnectSSE, fetchInitial, fetchTimeseries, fetchSavings,
@@ -720,6 +721,8 @@
       {/each}
     </div>
   {/if}
+
+  <ToolUsage />
 
   <div class="feed-title">Live request feed</div>
   <div class="feed">

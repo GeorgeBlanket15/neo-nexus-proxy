@@ -14,12 +14,18 @@ import (
 
 // Config is the on-disk NEXUS configuration (~/.nexus/config.toml).
 type Config struct {
-	Proxy     Proxy      `toml:"proxy"`
-	Dashboard Dashboard  `toml:"dashboard"`
-	Routing   Routing    `toml:"routing"`
-	Catalog   Catalog    `toml:"catalog"`
-	Providers []Provider `toml:"providers"`
-	Rules     []Rule     `toml:"rules"`
+	ToolTracking ToolTracking `toml:"tool_tracking"`
+	Proxy        Proxy        `toml:"proxy"`
+	Dashboard    Dashboard    `toml:"dashboard"`
+	Routing      Routing      `toml:"routing"`
+	Catalog      Catalog      `toml:"catalog"`
+	Providers    []Provider   `toml:"providers"`
+	Rules        []Rule       `toml:"rules"`
+}
+
+// ToolTracking is opt-in. The token can be literal or env:VARIABLE.
+type ToolTracking struct {
+	Token string `toml:"token,omitempty"`
 }
 
 // Catalog configures the background model catalog: the TTL-cached index of the

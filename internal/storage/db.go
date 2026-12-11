@@ -143,6 +143,22 @@ func (db *DB) migrate() error {
 	CREATE INDEX IF NOT EXISTS idx_usage_events_provider_created ON usage_events(provider, created_at);
 	CREATE INDEX IF NOT EXISTS idx_usage_events_created_at ON usage_events(created_at);
 	CREATE INDEX IF NOT EXISTS idx_usage_events_model_used ON usage_events(model_used);
+
+	-- Client-reported tool operations are separate from measured LLM usage.
+	CREATE TABLE IF NOT EXISTS tool_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_id TEXT NOT NULL,
+		occurred_at DATETIME NOT NULL,
+		source TEXT NOT NULL,
+		provider TEXT NOT NULL,
+		operation TEXT NOT NULL CHECK(operation IN ('search', 'fetch')),
+		success BOOLEAN NOT NULL,
+		status INTEGER NOT NULL,
+		duration_ms INTEGER NOT NULL,
+		error_code TEXT NOT NULL DEFAULT '',
+		UNIQUE(source, event_id)
+	);
+	CREATE INDEX IF NOT EXISTS idx_tool_events_occurred ON tool_events(occurred_at, id);
 	`
 
 	if _, err := db.conn.Exec(schema); err != nil {

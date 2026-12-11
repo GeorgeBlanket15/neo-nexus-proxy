@@ -82,6 +82,7 @@ func (s *Server) Routes() http.Handler {
 
 	// API endpoints.
 	api := r.PathPrefix("/api").Subrouter()
+	api.HandleFunc("/tool-usage", s.handleToolUsage).Methods("GET")
 	api.HandleFunc("/stats", s.handleStats).Methods("GET")
 	api.HandleFunc("/requests", s.handleRequests).Methods("GET")
 	api.HandleFunc("/requests/{id:[0-9]+}", s.handleRequestDetail).Methods("GET")

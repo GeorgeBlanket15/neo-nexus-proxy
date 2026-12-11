@@ -1,5 +1,9 @@
 ## Unreleased
 
+- Add opt-in, authenticated search/fetch event reporting and a separate dashboard
+  panel with per-app/provider totals, failures, latency and recent tool calls.
+  Reports contain metadata only and never contribute to model token or cost totals.
+
 - When every provider that serves the requested model is out of usage
   (cooling after HTTP 429 or 402), both chat endpoints now answer **429**
   instead of 503, with the message "all providers for model X have reached
